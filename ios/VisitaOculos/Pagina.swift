@@ -54,7 +54,7 @@ final class Ponte: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
     private let oculos: Oculos
     private let som = Som()
     private let casa: URL
-    private static let acoes = ["ligar", "desligar", "som", "tocar", "calar", "falar", "compartilhar", "lugar", "quadro", "camera", "foto", "ruido", "calibraruido", "ouvido", "vocabulario", "versao"]
+    private static let acoes = ["ligar", "desligar", "som", "tocar", "calar", "falar", "compartilhar", "lugar", "quadro", "camera", "foto", "ruido", "calibraruido", "ouvido", "vocabulario", "diario", "versao"]
     private let caiu: () -> Void
     weak var video: UIView?
 
@@ -91,15 +91,18 @@ final class Ponte: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
                 let lado = min(max(numero("lado") ?? 896, 64), 4096), q = min(max(numero("qualidade") ?? 0.7, 0.1), 1)
                 if let f = await oculos.quadro(lado: lado, qualidade: q) {
                     r["jpeg"] = f.jpeg; r["w"] = f.tam.width; r["h"] = f.tam.height
+                    r["real_w"] = f.q.im.width; r["real_h"] = f.q.im.height
                     r["idade_ms"] = Int(f.q.idade); r["app_ms"] = Int(f.q.app)
                 }
                 replyHandler(r, nil)
             }
         case "camera":
-            guard let alta = d["alta"] as? Bool else { return replyHandler(nil, "Diga alta: true ou false") }
+            let alta = d["alta"] as? Bool, qps = numero("qps").map { Int($0) }
+            guard alta != nil || qps != nil else { return replyHandler(nil, "Diga alta: true ou false, ou qps") }
+            if let q = qps, !Oculos.taxas.contains(q) { return replyHandler(nil, "qps pode ser 7, 15, 24 ou 30") }
             Task {
-                let imagem = await oculos.camera(alta: alta)
-                replyHandler(["alta": oculos.alta, "video": imagem], nil)
+                let imagem = await oculos.camera(alta: alta, qps: qps)
+                replyHandler(["alta": oculos.alta, "qps": oculos.qps, "video": imagem, "real_w": Int(oculos.real.width), "real_h": Int(oculos.real.height)], nil)
             }
         case "foto":
             Task {
@@ -128,6 +131,9 @@ final class Ponte: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
         case "vocabulario":
             guard let p = d["palavras"] as? [String] else { return replyHandler(nil, "Diga palavras: uma lista de textos") }
             replyHandler(["total": som.ouvido.vocabulario(p)], nil)
+        case "diario":
+            let desde = Int(numero("desde") ?? 0)
+            replyHandler(["linhas": oculos.diario.filter { $0.id > desde }.map { ["id": $0.id, "hora": ($0.hora.timeIntervalSince1970 * 1000).rounded(), "texto": $0.texto] as [String: Any] }], nil)
         case "versao":
             let i = { Bundle.main.object(forInfoDictionaryKey: $0) as? String ?? "" }
             replyHandler(["versao": i("CFBundleShortVersionString"), "build": i("CFBundleVersion"), "acoes": Self.acoes, "calor": Calor.nome, "qps": oculos.qps], nil)

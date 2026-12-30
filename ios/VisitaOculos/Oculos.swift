@@ -24,10 +24,18 @@ final class Oculos: ObservableObject {
     private(set) var alta = false
     private var trocar = false
     private var abrindo = false   // até a câmera nova dizer qual resolução ficou
+    /// Taxas que a Meta aceita: 2, 7, 15, 24 e 30. O servidor não usa mais de 7, e o que sobra de Bluetooth vira qualidade.
+    /// O kit não diz quanta banda há: subir é decisão da página, olhando o tamanho real que chega.
+    static let taxas = [7, 15, 24, 30]
+    private var querQps = 7
     /// iPhone quente: 7 quadros por segundo e resolução média, até esfriar por um minuto
     private(set) var economia = false
     private var frio = 0
-    var qps: Int { economia ? 7 : 15 }
+    var qps: Int { economia ? 7 : querQps }
+    /// Tamanho do quadro como veio do óculos, que baixa sozinho quando falta banda
+    private(set) var real = CGSize.zero
+    private(set) var diario: [(id: Int, hora: Date, texto: String)] = []
+    private var idDiario = 0
     private var fazendo = false
     /// O som está trocando de microfone: não abrir câmera agora. A Meta pede o áudio firme antes do vídeo.
     var somOcupado = false
@@ -54,7 +62,7 @@ final class Oculos: ObservableObject {
                 await self.umaVez()
                 self.solta()
                 guard self.ativo, !Task.isCancelled else { return }
-                if let e = self.erro { self.texto = e }
+                if let e = self.erro { self.texto = e; self.anota(e) }
                 try? await Task.sleep(for: .seconds(4))   // a Meta pede pausa entre uma sessão e outra
             }
         }
@@ -66,6 +74,7 @@ final class Oculos: ObservableObject {
         volta = nil
         solta()
         querAlta = false
+        querQps = 7
         alta = false
         texto = "Óculos parado"
         UIApplication.shared.isIdleTimerDisabled = false
@@ -139,17 +148,25 @@ final class Oculos: ObservableObject {
         if !economia {
             guard Calor.quente else { return }
             economia = true
+            anota("iPhone \(Calor.nome): 7 quadros por segundo e resolução média")
         } else {
             frio = Calor.quente ? 0 : frio + 1
             guard frio >= 60 else { return }
             economia = false
+            anota("iPhone esfriou")
         }
         frio = 0
-        trocar = true
+        trocar = querAlta || querQps > 7   // sem isso a câmera já está no mínimo: não apaga a imagem à toa
     }
 
-    /// O Bluetooth tem banda fixa: menos quadros por segundo, menos compressão em cada um. Abaixo de 15 a tela anda aos
-    /// trancos, e 15 é também o piso do ajuste automático do óculos. Taxas aceitas pela Meta: 2, 7, 15, 24 e 30.
+    private func anota(_ t: String) {
+        idDiario += 1
+        diario.append((idDiario, Date(), t))
+        if diario.count > 300 { diario.removeFirst() }
+    }
+
+    /// Sem banda, o óculos baixa primeiro a resolução em um degrau (504 x 896 vira 360 x 640) e só depois a taxa, até 15.
+    /// Por isso pedir poucos quadros: a Meta diz que taxa menor dá imagem melhor, com menos compressão em cada um.
     private func abreCamera(_ s: DeviceSession) async throws -> Bool {
         texto = "Ligando a câmera do óculos"
         abrindo = true
@@ -165,7 +182,11 @@ final class Oculos: ObservableObject {
             escuta(c)
             c.stream.start()
             _ = await espera(r == .high ? 10 : 25) { self.ultima != nil || self.erro != nil }
-            if ultima != nil { alta = r == .high; return true }
+            if ultima != nil {
+                alta = r == .high
+                anota("Câmera aberta: pedido \(r.videoFrameSize.width)x\(r.videoFrameSize.height) a \(qps) por segundo")
+                return true
+            }
             guard r == .high, ativo, s.state == .started else { break }
             await fechaCamera()
             querAlta = false
@@ -209,6 +230,11 @@ final class Oculos: ObservableObject {
             guard let self, self.camera === c else { return }
             self.ultima = q
             self.quando = Date()
+            let tam = CGSize(width: q.im.width, height: q.im.height)
+            if tam != self.real {
+                self.anota("Imagem do óculos: \(self.real == .zero ? "" : "de \(Int(self.real.width))x\(Int(self.real.height)) para ")\(q.im.width)x\(q.im.height)")
+                self.real = tam
+            }
             if self.colhendo > 0 { self.colhe(q) }
             self.mostra?(q.im)
         }
@@ -250,9 +276,11 @@ final class Oculos: ObservableObject {
     }
 
     /// Troca a resolução com a sessão aberta. Volta quando a imagem voltou; se a alta não ligar, fica na média.
-    func camera(alta quer: Bool) async -> Bool {
-        if quer != querAlta {
-            querAlta = quer
+    func camera(alta quer: Bool?, qps taxa: Int?) async -> Bool {
+        let (a, q) = (quer ?? querAlta, taxa ?? querQps)
+        if a != querAlta || q != querQps {
+            querAlta = a
+            querQps = q
             if economia { return temImagem }                   // vale quando esfriar
             guard ativo, camera != nil else { return false }   // ainda ligando: vale quando a câmera abrir
             trocar = true
