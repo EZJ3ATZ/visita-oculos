@@ -79,9 +79,9 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with: { xcode-version: latest-stable }
       - run: |
-          say -v '?' | grep pt_ || true
-          say -v Luciana -o f1.aiff "Claude, a Vans está com delay. Me mostra o rolê."
-          say -v Luciana -o f2.aiff "Escaneia o extintor do mezanino, a coifa e a esmerilhadeira."
-          say -v Luciana -o f3.aiff "O PGR e o PCMSO desse GHE estão vencidos, e o EPI está sem CA."
+          say -v 'Reed (Portuguese (Brazil))' -o f1.aiff "Claude, a Vans está com delay. [[slnc 600]] Me mostra o rolê. [[slnc 1500]] Escaneia o extintor do mezanino, a coifa e a esmerilhadeira."
+          say -v 'Flo (Portuguese (Brazil))' -o f2.aiff "Bom dia. [[slnc 500]] Hoje eu vou fazer uma visita na fábrica [[slnc 400]] e quero olhar as máquinas com calma. [[slnc 1200]] O PGR e o PCMSO desse GHE estão vencidos, e o EPI está sem CA."
+          for f in f1 f2; do afconvert -f WAVE -d LEI16@48000 -c 1 $f.aiff $f.wav; done
           swiftc -parse-as-library -swift-version 5 -target arm64-apple-macos26.0 teste/ouvido/prova.swift ios/VisitaOculos/Ouvido.swift ios/VisitaOculos/Falha.swift -o prova
-          perl -e 'alarm 600; exec @ARGV' ./prova f1.aiff f2.aiff f3.aiff
+          perl -e 'alarm 600; exec @ARGV' ./prova f1.wav f2.wav | tee prova.log
+          grep -q "\[app\].*extintor" prova.log && grep -q "\[app\].*máquinas" prova.log

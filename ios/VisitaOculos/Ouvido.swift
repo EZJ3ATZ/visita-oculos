@@ -92,7 +92,7 @@ final class Ouvido {
                 let comeco = Date()
                 while querem, caiu == nil {
                     try? await Task.sleep(for: .milliseconds(200))
-                    if Date().timeIntervalSince(mudou) > 0.8 { mudou = .distantFuture; m.fechaFrase() }
+                    if Date().timeIntervalSince(mudou) > 1.5 { mudou = .distantFuture; m.fechaFrase() }
                 }
                 entrada.withLock { $0 = nil }
                 m.desliga()
@@ -123,18 +123,32 @@ final class Ouvido {
         switch e {
         case .parcial(let f):
             guard !f.texto.isEmpty else { return }
+            if let p = parcial, Ouvido.recomecou(p, f) { guarda(p) }
             if f.texto != parcial?.texto { mudou = Date() }
             parcial = f
-        case .final(var f):
+        case .final(let f):
+            if let p = parcial, f.texto.isEmpty || Ouvido.recomecou(p, f) { guarda(p) }
             parcial = nil
             mudou = .distantFuture
-            guard !f.texto.isEmpty else { return }
-            ultimoId += 1
-            f.id = ultimoId
-            falas.append(f)
-            if falas.count > 200 { falas.removeFirst() }
+            if !f.texto.isEmpty { guarda(f) }
         case .acabou(let por): caiu = por
         }
+    }
+
+    /// Depois de uma pausa o reconhecedor às vezes joga fora o que já tinha entendido e começa outro texto.
+    /// O trecho antigo não volta como final: fica guardado aqui, sem confiança, porque a Apple não o confirmou.
+    nonisolated static func recomecou(_ antes: Fala, _ agora: Fala) -> Bool {
+        let palavras = { (f: Fala) in Set(f.texto.lowercased().split { !$0.isLetter && !$0.isNumber }) }
+        let velhas = palavras(antes)
+        return velhas.count > 1 && velhas.isDisjoint(with: palavras(agora))
+    }
+
+    private func guarda(_ f: Fala) {
+        var f = f
+        ultimoId += 1
+        f.id = ultimoId
+        falas.append(f)
+        if falas.count > 200 { falas.removeFirst() }
     }
 }
 
@@ -145,6 +159,7 @@ final class Analisador: MotorDeFala, @unchecked Sendable {
     private let formato: AVAudioFormat
     private let fio: AsyncStream<AnalyzerInput>.Continuation
     private let relogio = OSAllocatedUnfairLock(initialState: RelogioDoSom())
+    private let entendido = OSAllocatedUnfairLock<CMTime?>(initialState: nil)   // até onde vai o texto em andamento
     private var conversor: AVAudioConverter?
     private var leitura: Task<Void, Never>?
 
@@ -167,15 +182,19 @@ final class Analisador: MotorDeFala, @unchecked Sendable {
         c.contextualStrings[.general] = palavras
         try await analisador.setContext(c)
         try await analisador.start(inputSequence: som)
-        let relogio = relogio
+        let (relogio, entendido) = (relogio, entendido)
         leitura = Task.detached {
             do {
                 for try await r in t.results {
                     var soma = 0.0, letras = 0
                     for p in r.text.runs { if let c = p.transcriptionConfidence { let n = r.text[p.range].characters.count; soma += c * Double(n); letras += n } }
-                    let (i, f) = relogio.withLock { ($0.real(r.range.start.seconds), $0.real(r.range.end.seconds)) }
+                    // a faixa do resultado conta o silêncio antes da fala; a das palavras, não
+                    let palavras = r.text.runs.compactMap(\.audioTimeRange)
+                    let (de, ate) = (palavras.first?.start ?? r.range.start, palavras.last?.end ?? r.range.end)
+                    let (i, f) = relogio.withLock { ($0.real(de.seconds), $0.real(ate.seconds)) }
                     let fala = Fala(texto: String(r.text.characters).trimmingCharacters(in: .whitespacesAndNewlines),
                                     confianca: letras > 0 ? soma / Double(letras) : nil, inicio: i, fim: f)
+                    entendido.withLock { $0 = r.isFinal ? nil : r.range.end }
                     ao(r.isFinal ? .final(fala) : .parcial(fala))
                 }
                 if !Task.isCancelled { ao(.acabou("o reconhecimento parou")) }
@@ -189,7 +208,11 @@ final class Analisador: MotorDeFala, @unchecked Sendable {
         fio.yield(AnalyzerInput(buffer: s))
     }
 
-    func fechaFrase() { Task { [analisador] in try? await analisador.finalize(through: nil) } }
+    /// Só até a última palavra entendida: o que a pessoa já emendou fica inteiro para a frase seguinte
+    func fechaFrase() {
+        guard let ate = entendido.withLock({ $0 }) else { return }
+        Task { [analisador] in try? await analisador.finalize(through: ate) }
+    }
 
     func contexto(_ palavras: [String]) {
         let c = AnalysisContext()

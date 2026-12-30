@@ -23,9 +23,11 @@ let bytes=0,mic='',voz='';const V='//NkxAAAAANIAAAAAExBTUVVVVUZiWHAK0OJDCACeHAz6
     ve('ouvido',[o,o2].every(x=>Array.isArray(x.falas)&&x.parcial!==undefined&&typeof x.motor=='string'&&x.estado))}
   const t0=Date.now(),a=await f({acao:'foto'}),ms=Date.now()-t0,i=await abre(a.jpeg);diz('foto',curto(a),ms+' ms',`abriu ${i.naturalWidth}x${i.naturalHeight}`);
   ve('foto tamanho',i.naturalWidth==a.w&&i.naturalHeight==a.h&&ms<5500);
-  if(location.search=='?sem_foto'){ve('reserva',a.reserva===true&&a.w>=q.w);const h=await f({acao:'quadro'});diz('calor',h.calor,h.qps);ve('calor',h.calor=='quente'&&h.qps==7&&h.jpeg)}
+  if(location.search=='?sem_foto'){ve('reserva',a.reserva===true&&a.w>=q.w);const h=await f({acao:'quadro'});diz('calor',h.calor,h.qps);ve('calor',h.calor=='quente'&&h.qps==7&&h.jpeg);
+    let buraco=0,visto=Date.now();const ate=visto+30000;while(Date.now()<ate){const r=await f({acao:'quadro',lado:160});if(r.jpeg)visto=Date.now();buraco=Math.max(buraco,Date.now()-visto);await dorme(250)}
+    diz('30 s seguidos, maior buraco',buraco+' ms');ve('imagem no fim',Date.now()-visto<3000)}
   else{
-    const k=document.createElement('canvas');k.width=i.naturalWidth;k.height=i.naturalHeight;const x=k.getContext('2d');x.drawImage(i,0,0);
+    const k=document.createElement('canvas');k.width=i.naturalWidth;k.height=i.naturalHeight;const x=k.getContext('2d',{willReadFrequently:true});x.drawImage(i,0,0);
     const cor=(u,w)=>[...x.getImageData(k.width*u,k.height*w,1,1).data].slice(0,3).map(c=>c>120?1:0).join(''),cantos=[cor(.2,.2),cor(.8,.2),cor(.2,.8),cor(.8,.8)].join();
     diz('cantos',cantos);ve('foto',a.reserva===false&&a.h>a.w&&cantos=='100,010,001,111');
     ve('calibrar sem medir',await f({acao:'calibraruido',db:80}).then(()=>false,()=>true));
@@ -36,7 +38,7 @@ let bytes=0,mic='',voz='';const V='//NkxAAAAANIAAAAAExBTUVVVVUZiWHAK0OJDCACeHAz6
       const c=await f({acao:'calibraruido',db:Math.min(130,Math.max(30,r.leq+2))}).catch(e=>({erro:String(e)}));diz('calibraruido',c);
       const l=await f({acao:'calibraruido',limpar:true});ve('limpar',l.calibrado===false);
     }
-    await dorme(3000);const m=await f({acao:'som'});diz('depois do ruido',{quadros:n-antes,mic:m.mic,som:m.dado.length});ve('video depois',n-antes>4);ve('som depois',m.dado.length>0);
+    await dorme(3000);const m=await f({acao:'som'});diz('depois do ruido',{quadros:n-antes,mic:m.mic,som:m.dado.length});ve('video depois',n-antes>4);ve('som depois',m.dado.length>0);diz('ouvido no fim',await f({acao:'ouvido'}));
   }
   diz(ruim.length?'FALHOU '+ruim.join(', '):'PASSOU');
 })().catch(e=>fetch('/log?'+encodeURIComponent('NOVO FALHOU '+e)));

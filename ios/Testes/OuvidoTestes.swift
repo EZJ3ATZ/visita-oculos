@@ -18,6 +18,13 @@ final class OuvidoTestes: XCTestCase {
         XCTAssertEqual(o.vocabulario([]), Ouvido.base.count)
     }
 
+    func testPercebeQuandoOReconhecedorRecomeca() {
+        let f = { (t: String) in Fala(texto: t, confianca: nil, inicio: 0, fim: 1) }
+        XCTAssertTrue(Ouvido.recomecou(f("Está com"), f("Me mostra")))
+        XCTAssertFalse(Ouvido.recomecou(f("Está com"), f("está com delay")))
+        XCTAssertFalse(Ouvido.recomecou(f("Esc"), f("escaneia")))      // uma palavra só é correção, não recomeço
+    }
+
     func testConversaoMantemADuracao() throws {
         let de = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
         let para = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true))
