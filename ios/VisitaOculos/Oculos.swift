@@ -9,16 +9,29 @@ final class Oculos: ObservableObject {
 
     /// O que a tela mostra enquanto não há imagem
     private(set) var texto = "Óculos parado"
-    var mostra: ((UIImage?) -> Void)?
+    var mostra: ((CGImage?) -> Void)?
 
     private var ativo = false
     private var volta: Task<Void, Never>?
     private var sessao: DeviceSession?
     private var camera: MWDATCamera.Camera?
     private var estado: StreamState = .stopped
-    private var ultima: UIImage?
+    private var ultima: Quadro?
     private var quando = Date.distantPast
     private var erro: String?
+    /// 504 x 896 no começo: menor atraso. A página pede a de 720 x 1280 quando quiser.
+    private var querAlta = false
+    private(set) var alta = false
+    private var trocar = false
+    private var fazendo = false
+    /// O som está trocando de microfone: não abrir câmera agora. A Meta pede o áudio firme antes do vídeo.
+    var somOcupado = false
+    // foto pedida ao óculos: ele atende uma por vez e não diz de qual pedido é
+    private var vezFoto = 0
+    private var fotoNoAr: Int?
+    private var foto: (vez: Int, dado: Data)?
+    private var colhendo = 0
+    private var melhorQuadro: Quadro?
     private let fichasSessao = ListenerTokenBag()
     private let fichasVideo = ListenerTokenBag()
 
@@ -31,6 +44,7 @@ final class Oculos: ObservableObject {
         volta = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.ativo else { return }
+                _ = await self.espera(120) { !self.somOcupado }
                 self.erro = nil
                 await self.umaVez()
                 self.solta()
@@ -46,6 +60,8 @@ final class Oculos: ObservableObject {
         volta?.cancel()
         volta = nil
         solta()
+        querAlta = false
+        alta = false
         texto = "Óculos parado"
         UIApplication.shared.isIdleTimerDisabled = false
     }
@@ -59,6 +75,7 @@ final class Oculos: ObservableObject {
         sessao = nil
         estado = .stopped
         ultima = nil
+        fotoNoAr = nil
         mostra?(nil)
     }
 
@@ -95,42 +112,91 @@ final class Oculos: ObservableObject {
             guard await espera(20, { s.state == .started || s.state == .stopped }), s.state == .started else {
                 erro = erro ?? "O óculos não respondeu. Ponha no rosto e deixe perto do iPhone"; return
             }
-            guard let c = try s.addCamera(config: StreamConfiguration(videoCodec: .raw, resolution: .medium, frameRate: 24)) else {
-                erro = "A câmera do óculos está ocupada"; return
-            }
-            camera = c
-            escuta(c.stream)
-            texto = "Ligando a câmera do óculos"
-            c.stream.start()
-            guard await espera(25, { self.ultima != nil || self.erro != nil }), ultima != nil else { erro = erro ?? "A câmera do óculos não abriu"; return }
-            // imagem no ar: fica aqui até cair ou alguém parar
-            var parado = 0
-            while ativo, !Task.isCancelled, s.state != .stopped, parado < 8 {
-                if estado == .paused { texto = "Óculos em pausa. Toque uma vez na haste" }
-                else { parado = Date().timeIntervalSince(quando) > 1.5 ? parado + 1 : 0 }
-                if Date().timeIntervalSince(quando) > 2 { ultima = nil }
-                try? await Task.sleep(for: .seconds(1))
-            }
+            repeat {
+                trocar = false
+                guard try await abreCamera(s) else { return }
+                // imagem no ar: fica aqui até cair, alguém parar ou a página trocar a resolução
+                var parado = 0
+                while ativo, !Task.isCancelled, !trocar, s.state != .stopped, parado < 8 {
+                    if estado == .paused { texto = "Óculos em pausa. Toque uma vez na haste" }
+                    else { parado = Date().timeIntervalSince(quando) > 1.5 ? (somOcupado ? 5 : parado + 1) : 0 }
+                    if Date().timeIntervalSince(quando) > 2 { ultima = nil }
+                    for _ in 0..<10 where !trocar { try? await Task.sleep(for: .milliseconds(100)) }
+                }
+                if trocar { await fechaCamera() }
+            } while trocar && ativo && s.state == .started
             erro = erro ?? "A imagem do óculos caiu. Ligando de novo"
         } catch { erro = error.localizedDescription }
+    }
+
+    /// O Bluetooth tem banda fixa: menos quadros por segundo, menos compressão em cada um. Abaixo de 15 a tela anda aos
+    /// trancos, e 15 é também o piso do ajuste automático do óculos. Taxas aceitas pela Meta: 2, 7, 15, 24 e 30.
+    private func abreCamera(_ s: DeviceSession) async throws -> Bool {
+        texto = "Ligando a câmera do óculos"
+        for r in querAlta ? [StreamingResolution.high, .medium] : [.medium] {
+            _ = await espera(120) { !self.somOcupado }
+            erro = nil
+            guard let c = try s.addCamera(config: StreamConfiguration(videoCodec: .raw, resolution: r, frameRate: 15)) else {
+                erro = "A câmera do óculos está ocupada"; return false
+            }
+            camera = c
+            escuta(c)
+            c.stream.start()
+            _ = await espera(r == .high ? 10 : 25) { self.ultima != nil || self.erro != nil }
+            if ultima != nil { alta = r == .high; return true }
+            guard r == .high, ativo, s.state == .started else { break }
+            await fechaCamera()
+            querAlta = false
+        }
+        erro = erro ?? "A câmera do óculos não abriu"
+        return false
+    }
+
+    /// Câmera parada não religa: precisa de outra. A última imagem fica na tela enquanto isso.
+    private func fechaCamera() async {
+        guard let c = camera else { return }
+        fichasVideo.clear()
+        camera = nil
+        ultima = nil
+        fotoNoAr = nil
+        c.stop()
+        _ = await espera(5) { c.state == .stopped }
     }
 
     private func melhor(_ w: any WearablesInterface) -> DeviceIdentifier? {
         w.devices.first { w.deviceForIdentifier($0)?.linkState == .connected } ?? w.devices.first
     }
 
-    private func escuta(_ s: MWDATCamera.Stream) {
-        s.statePublisher.listen { [weak self] e in Task { @MainActor in self?.estado = e } }.store(in: fichasVideo)
-        s.errorPublisher.listen { [weak self] e in Task { @MainActor in self?.erro = e.localizedDescription } }.store(in: fichasVideo)
-        s.videoFramePublisher.listen { [weak self] q in
-            guard let im = q.makeUIImage() else { return }
+    private func escuta(_ c: MWDATCamera.Camera) {
+        let s = c.stream
+        s.statePublisher.listen { [weak self] e in Task { @MainActor in if self?.camera === c { self?.estado = e } } }.store(in: fichasVideo)
+        s.errorPublisher.listen { [weak self] e in
             Task { @MainActor in
-                guard let self, self.camera != nil else { return }
-                self.ultima = im
-                self.quando = Date()
-                self.mostra?(im)
+                guard let self, self.camera === c else { return }
+                if e == .photoCaptureFailed { self.fotoNoAr = nil } else { self.erro = e.localizedDescription }
             }
         }.store(in: fichasVideo)
+        s.photoDataPublisher.listen { [weak self] f in
+            Task { @MainActor in
+                guard let self, self.camera === c, let v = self.fotoNoAr else { return }
+                self.foto = (v, f.data)
+                self.fotoNoAr = nil
+            }
+        }.store(in: fichasVideo)
+        let esteira = Esteira { [weak self] q in
+            guard let self, self.camera === c else { return }
+            self.ultima = q
+            self.quando = Date()
+            if self.colhendo > 0 { self.colhe(q) }
+            self.mostra?(q.im)
+        }
+        s.videoFramePublisher.listen { esteira.chega($0.sampleBuffer) }.store(in: fichasVideo)
+    }
+
+    /// Fica com o maior e, entre os de mesmo tamanho, com o mais nítido
+    private func colhe(_ q: Quadro) {
+        if let m = melhorQuadro, (m.im.width, m.nota) >= (q.im.width, q.nota) { return }
+        melhorQuadro = q
     }
 
     private func espera(_ s: Double, _ ok: () -> Bool) async -> Bool {
@@ -144,16 +210,56 @@ final class Oculos: ObservableObject {
 
     // MARK: o que a página pede
 
-    func quadro() async -> (String, CGSize)? {
-        guard let im = ultima else { return nil }
-        return await Task.detached(priority: .userInitiated) {
-            let e = min(1, 896 / max(im.size.width, im.size.height))
-            let tam = CGSize(width: (im.size.width * e).rounded(), height: (im.size.height * e).rounded())
-            let f = UIGraphicsImageRendererFormat()
-            f.scale = 1
-            f.opaque = true
-            let d = UIGraphicsImageRenderer(size: tam, format: f).jpegData(withCompressionQuality: 0.7) { _ in im.draw(in: CGRect(origin: .zero, size: tam)) }
-            return (d.base64EncodedString(), tam)
-        }.value
+    var temImagem: Bool { ultima != nil && Date().timeIntervalSince(quando) < 2 }
+
+    /// Um JPEG por vez: quem pede no meio espera a vez e leva o quadro mais novo daquela hora.
+    func quadro(lado: Double, qualidade: Double) async -> (jpeg: String, tam: CGSize, q: Quadro)? {
+        while fazendo { try? await Task.sleep(for: .milliseconds(10)) }
+        guard let q = ultima else { return nil }
+        let r = await faz { Imagem.jpeg(UIImage(cgImage: q.im), lado: lado, qualidade: qualidade) }
+        return (r.0, r.1, q)
+    }
+
+    private func faz(_ o: @escaping @Sendable () -> (String, CGSize)) async -> (String, CGSize) {
+        while fazendo { try? await Task.sleep(for: .milliseconds(10)) }
+        fazendo = true
+        defer { fazendo = false }
+        return await Task.detached(priority: .userInitiated, operation: o).value
+    }
+
+    /// Troca a resolução com a sessão aberta. Volta quando a imagem voltou; se a alta não ligar, fica na média.
+    func camera(alta quer: Bool) async -> Bool {
+        if quer != querAlta {
+            querAlta = quer
+            guard ativo, camera != nil else { return false }   // ainda ligando: vale quando a câmera abrir
+            trocar = true
+        }
+        guard ativo else { return false }
+        return await espera(30) { self.temImagem && !self.trocar }
+    }
+
+    /// Foto tirada com o vídeo no ar. Sem ela em 4 segundos, o melhor quadro do vídeo desde o pedido.
+    /// A foto de 12 megapixels do kit (Camera.photo) não serve aqui: exige parar o vídeo.
+    func tiraFoto() async -> (jpeg: String, tam: CGSize, reserva: Bool)? {
+        let fim = Date().addingTimeInterval(4)
+        if colhendo == 0 { melhorQuadro = nil }
+        colhendo += 1
+        defer { colhendo -= 1; if colhendo == 0 { melhorQuadro = nil } }
+        if let u = ultima { colhe(u) }
+        while fotoNoAr != nil, Date() < fim { try? await Task.sleep(for: .milliseconds(40)) }   // a de antes, atrasada
+        if fotoNoAr == nil, Date() < fim, let c = camera, ultima != nil {
+            vezFoto += 1
+            let minha = vezFoto
+            fotoNoAr = minha
+            if !c.stream.capturePhoto(format: .jpeg) { fotoNoAr = nil }
+            while fotoNoAr == minha, Date() < fim { try? await Task.sleep(for: .milliseconds(40)) }
+            if let f = foto, f.vez == minha {
+                foto = nil
+                if let (j, t) = await Task.detached(priority: .userInitiated, operation: { Imagem.emPe(f.dado) }).value { return (j, t, false) }
+            }
+        }
+        guard let q = melhorQuadro else { return nil }
+        let (j, t) = await faz { Imagem.jpeg(UIImage(cgImage: q.im), lado: 4096, qualidade: 0.92) }
+        return (j, t, true)
     }
 }

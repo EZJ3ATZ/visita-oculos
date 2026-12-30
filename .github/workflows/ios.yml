@@ -24,13 +24,20 @@ jobs:
         with: { name: VisitaOculos, path: ios/VisitaOculos.ipa, retention-days: 30 }
   simulado:
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with: { xcode-version: latest-stable }
       - run: brew install xcodegen && cd ios && xcodegen generate
+      - name: Confere a conta do ruido e a fila de quadros
+        working-directory: ios
+        run: |
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print(next(d['udid'] for l in json.load(sys.stdin)['devices'].values() for d in l if d['name'].startswith('iPhone')))")
+          xcodebuild test -project VisitaOculos.xcodeproj -scheme NivelTestes -destination "id=$ID" -derivedDataPath build_testes > testes.log 2>&1 || true
+          grep -E "error:|Test Case .*(passed|failed)|TEST (SUCCEEDED|FAILED)" testes.log | sort -u | head -40
+          grep -q "TEST SUCCEEDED" testes.log
       - name: Compila para o simulador
         working-directory: ios
         run: |
@@ -44,11 +51,16 @@ jobs:
           xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" > /dev/null
           xcrun simctl install "$ID" ios/build/Build/Products/Debug-iphonesimulator/VisitaOculos.app
           xcrun simctl privacy "$ID" grant microphone br.visitaoculos.app
-          xcrun simctl launch --stdout="$PWD/app.log" --stderr="$PWD/app.err" "$ID" br.visitaoculos.app -teste http://127.0.0.1:8768/tela.html -simulado "$PWD/teste/video.mov"
-          sleep 45; xcrun simctl io "$ID" screenshot tela.png
-          python3 -c "import urllib.parse as u;print(u.unquote(open('web.log').read())[-1200:])"; tail -20 app.log app.err
+          xcrun simctl launch --stdout="$PWD/app.log" --stderr="$PWD/app.err" "$ID" br.visitaoculos.app -teste http://127.0.0.1:8768/tela.html -simulado "$PWD/teste/video.mov" -foto "$PWD/teste/padrao.jpg"
+          fim() { for i in $(seq 90); do [ "$(grep -Ec 'NOVO%20(PASSOU|FALHOU)' web.log)" -ge "$1" ] && break; sleep 1; done; }
+          fim 1; sleep 3; xcrun simctl io "$ID" screenshot tela.png
+          xcrun simctl terminate "$ID" br.visitaoculos.app
+          xcrun simctl launch --stdout="$PWD/app2.log" --stderr="$PWD/app2.err" "$ID" br.visitaoculos.app -teste "http://127.0.0.1:8768/tela.html?sem_foto" -simulado "$PWD/teste/video.mov"
+          fim 2
+          python3 -c "import urllib.parse as u;t=[u.unquote(l) for l in open('web.log') if 'GET /log' in l];print(''.join(l for l in t if 'NOVO' in l)+''.join(t[-3:]))"; tail -20 app.log app.err
           grep -Eq "quadros%20[1-9]" web.log
           grep -q "tocou%20" web.log
+          [ "$(grep -c 'NOVO%20PASSOU' web.log)" = 2 ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: simulado, path: "tela.png\nweb.log\napp.log\napp.err", retention-days: 7 }
+        with: { name: simulado, path: "tela.png\nweb.log\napp.log\napp.err\napp2.err\nios/testes.log", retention-days: 7 }

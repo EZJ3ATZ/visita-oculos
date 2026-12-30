@@ -21,12 +21,24 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         PRODUCT_BUNDLE_IDENTIFIER: br.visitaoculos.app
         PRODUCT_NAME: VisitaOculos
-        MARKETING_VERSION: "0.2"
-        CURRENT_PROJECT_VERSION: "2"
+        MARKETING_VERSION: "0.3"
+        CURRENT_PROJECT_VERSION: "3"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
+  NivelTestes:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Testes, VisitaOculos/Nivel.swift, VisitaOculos/Quadros.swift]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: br.visitaoculos.testes
+        SWIFT_VERSION: "5.0"
 schemes:
   VisitaOculos:
     build: { targets: { VisitaOculos: all } }
     run: { config: Debug }
+  NivelTestes:
+    build: { targets: { NivelTestes: [test] } }
+    test: { targets: [NivelTestes] }

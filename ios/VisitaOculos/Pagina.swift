@@ -10,9 +10,9 @@ struct Pagina: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIView {
         let fundo = UIView()
-        let video = UIImageView()
-        video.contentMode = .scaleAspectFill
-        video.clipsToBounds = true
+        let video = UIView()
+        video.layer.contentsGravity = .resizeAspectFill
+        video.layer.masksToBounds = true
         fundo.addSubview(video)
         let c = WKWebViewConfiguration()
         c.allowsInlineMediaPlayback = true
@@ -29,7 +29,12 @@ struct Pagina: UIViewRepresentable {
         w.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         fundo.addSubview(w)
         context.coordinator.video = video
-        oculos.mostra = { [weak video] in video?.image = $0 }
+        oculos.mostra = { [weak video] im in
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            video?.layer.contents = im
+            CATransaction.commit()
+        }
         w.load(URLRequest(url: url, timeoutInterval: 20))
         return fundo
     }
@@ -41,20 +46,24 @@ struct Pagina: UIViewRepresentable {
     }
 }
 
-/// Os pedidos da página: ligar, desligar, me dá a imagem de agora, fala isto no óculos.
+/// Os pedidos da página: ligar, desligar, me dá a imagem de agora, fala isto no óculos, tira uma foto, mede o ruído.
+/// A página e o app mudam em dias diferentes: ação nova entra aqui sem mexer no que as antigas respondem, e o app
+/// antigo responde "desconhecido" ao que não conhece. A página pergunta por `versao` o que pode usar.
 @MainActor
 final class Ponte: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     private let oculos: Oculos
     private let som = Som()
     private let casa: URL
+    private static let acoes = ["ligar", "desligar", "som", "tocar", "calar", "falar", "compartilhar", "lugar", "quadro", "camera", "foto", "ruido", "calibraruido", "versao"]
     private let caiu: () -> Void
-    weak var video: UIImageView?
+    weak var video: UIView?
 
     init(oculos: Oculos, casa: URL, caiu: @escaping () -> Void) { self.oculos = oculos; self.casa = casa; self.caiu = caiu }
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
         guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == casa.host,
               let d = m.body as? [String: Any], let acao = d["acao"] as? String else { return replyHandler(nil, "recusado") }
+        let numero = { (k: String) in (d[k] as? NSNumber).map(\.doubleValue).flatMap { $0.isFinite ? $0 : nil } }
         switch acao {
         case "ligar":
             Task {
@@ -79,12 +88,60 @@ final class Ponte: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
         case "quadro":
             Task {
                 var r: [String: Any] = ["texto": oculos.texto]
-                if let (jpeg, tam) = await oculos.quadro() { r["jpeg"] = jpeg; r["w"] = tam.width; r["h"] = tam.height }
+                let lado = min(max(numero("lado") ?? 896, 64), 4096), q = min(max(numero("qualidade") ?? 0.7, 0.1), 1)
+                if let f = await oculos.quadro(lado: lado, qualidade: q) {
+                    r["jpeg"] = f.jpeg; r["w"] = f.tam.width; r["h"] = f.tam.height
+                    r["idade_ms"] = Int(f.q.idade); r["app_ms"] = Int(f.q.app)
+                }
                 replyHandler(r, nil)
             }
+        case "camera":
+            guard let alta = d["alta"] as? Bool else { return replyHandler(nil, "Diga alta: true ou false") }
+            Task {
+                let imagem = await oculos.camera(alta: alta)
+                replyHandler(["alta": oculos.alta, "video": imagem], nil)
+            }
+        case "foto":
+            Task {
+                var r: [String: Any] = ["texto": oculos.texto]
+                if let f = await oculos.tiraFoto() { r["jpeg"] = f.jpeg; r["w"] = f.tam.width; r["h"] = f.tam.height; r["reserva"] = f.reserva }
+                replyHandler(r, nil)
+            }
+        case "ruido":
+            Task {
+                do { replyHandler(try await ruido(min(max(numero("segundos") ?? 10, 3), 60)), nil) } catch { replyHandler(nil, motivo(error)) }
+            }
+        case "calibraruido":
+            if d["limpar"] as? Bool == true { Ajuste.db = nil; return replyHandler(["ajuste": 0, "calibrado": false], nil) }
+            guard let db = numero("db"), (30...130).contains(db) else { return replyHandler(nil, "Diga o valor do decibelímetro, entre 30 e 130") }
+            do {
+                try som.compara(db)
+                replyHandler(["ajuste": umaCasa(Ajuste.db ?? 0), "calibrado": true], nil)
+            } catch { replyHandler(nil, motivo(error)) }
+        case "versao":
+            let i = { Bundle.main.object(forInfoDictionaryKey: $0) as? String ?? "" }
+            replyHandler(["versao": i("CFBundleShortVersionString"), "build": i("CFBundleVersion"), "acoes": Self.acoes], nil)
         default: replyHandler(nil, "desconhecido")
         }
     }
+
+    private func ruido(_ segundos: Double) async throws -> [String: Any] {
+        guard !som.medindo else { throw Som.Falha(texto: "medindo") }
+        let tinha = oculos.temImagem
+        oculos.somOcupado = true
+        defer { oculos.somOcupado = false }
+        let r: Result<(medida: Nivel.Medida, mic: String), Error>
+        do { r = .success(try await som.mede(segundos)) } catch { r = .failure(error) }
+        // Se a troca derrubou o vídeo, a Meta pede 2 s de som firme antes de abrir a câmera de novo
+        if tinha, !oculos.temImagem { try? await Task.sleep(for: .seconds(2)) }
+        let (m, mic) = try r.get(), a = Ajuste.db
+        return ["leq": umaCasa(m.leq + (a ?? 0)), "max": umaCasa(m.max + (a ?? 0)), "min": umaCasa(m.min + (a ?? 0)),
+                "segundos": umaCasa(m.segundos), "mic": mic, "modelo": Ajuste.modelo, "calibrado": a != nil, "ajuste": umaCasa(a ?? 0),
+                "saturou": m.saturou, "video": oculos.temImagem]
+    }
+
+    private func umaCasa(_ x: Double) -> Double { (x * 10).rounded() / 10 }
+    private func motivo(_ e: Error) -> String { (e as? Som.Falha)?.texto ?? e.localizedDescription }
 
     private func envia(_ dado: Data, _ nome: String) -> Bool {
         let u = FileManager.default.temporaryDirectory.appendingPathComponent(nome)
