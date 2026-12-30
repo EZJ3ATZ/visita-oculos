@@ -48,7 +48,7 @@ jobs:
         run: |
           (cd teste && python3 -m http.server 8768 --bind 127.0.0.1 > ../web.log 2>&1 &)
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print(next(d['udid'] for l in json.load(sys.stdin)['devices'].values() for d in l if d['name'].startswith('iPhone')))")
-          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" > /dev/null
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" > /dev/null; sleep 60   # recem-ligado ele ainda esta ocupado e engasga o video
           xcrun simctl install "$ID" ios/build/Build/Products/Debug-iphonesimulator/VisitaOculos.app
           xcrun simctl privacy "$ID" grant microphone br.visitaoculos.app
           # simulador recem-ligado pode passar do prazo da pagina: ate tres tentativas

@@ -23,6 +23,7 @@ final class Oculos: ObservableObject {
     private var querAlta = false
     private(set) var alta = false
     private var trocar = false
+    private var abrindo = false   // até a câmera nova dizer qual resolução ficou
     /// iPhone quente: 7 quadros por segundo e resolução média, até esfriar por um minuto
     private(set) var economia = false
     private var frio = 0
@@ -151,6 +152,8 @@ final class Oculos: ObservableObject {
     /// trancos, e 15 é também o piso do ajuste automático do óculos. Taxas aceitas pela Meta: 2, 7, 15, 24 e 30.
     private func abreCamera(_ s: DeviceSession) async throws -> Bool {
         texto = "Ligando a câmera do óculos"
+        abrindo = true
+        defer { abrindo = false }
         if Calor.quente { economia = true }
         for r in querAlta && !economia ? [StreamingResolution.high, .medium] : [.medium] {
             _ = await espera(120) { !self.somOcupado }
@@ -255,7 +258,7 @@ final class Oculos: ObservableObject {
             trocar = true
         }
         guard ativo else { return false }
-        return await espera(30) { self.temImagem && !self.trocar }
+        return await espera(30) { self.temImagem && !self.trocar && !self.abrindo }
     }
 
     /// Foto tirada com o vídeo no ar. Sem ela em 4 segundos, o melhor quadro do vídeo desde o pedido.

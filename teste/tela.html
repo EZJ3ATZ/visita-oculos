@@ -17,15 +17,15 @@ let bytes=0,mic='',voz='';const V='//NkxAAAAANIAAAAAExBTUVVVVUZiWHAK0OJDCACeHAz6
   ve('calor normal',!!location.search||(q.calor=='normal'||q.calor=='morno')&&q.qps==15);ve('idade',q.idade_ms>=0&&q.app_ms>=0&&q.app_ms<500);
   const tres=await Promise.all([1,2,3].map(()=>f({acao:'quadro',lado:640})));ve('tres juntos',tres.every(r=>r.h==640));
   if(!location.search){const c1=await f({acao:'camera',alta:true}),q1=await f({acao:'quadro',lado:1280}),c2=await f({acao:'camera',alta:false}),q2=await f({acao:'quadro',lado:1280});
-    diz('camera',c1,curto(q1),c2,curto(q2));ve('camera',c1.video&&c2.video&&c2.alta===false&&q1.jpeg&&q2.jpeg&&q1.w>=q2.w)}
+    diz('camera',c1,curto(q1),c2,curto(q2));ve('camera',c1.video&&c2.video&&c1.alta===true&&c2.alta===false&&q1.jpeg&&q2.jpeg&&q1.w>=q2.w)}
   if(!location.search){const w=await f({acao:'vocabulario',palavras:['Vans','rolê','delay','coifa']});ve('vocabulario',w.total==16);
     const o=await f({acao:'ouvido'});await dorme(4000);const o2=await f({acao:'ouvido'});diz('ouvido',w,o,o2);
     ve('ouvido',[o,o2].every(x=>Array.isArray(x.falas)&&x.parcial!==undefined&&typeof x.motor=='string'&&x.estado))}
   const t0=Date.now(),a=await f({acao:'foto'}),ms=Date.now()-t0,i=await abre(a.jpeg);diz('foto',curto(a),ms+' ms',`abriu ${i.naturalWidth}x${i.naturalHeight}`);
   ve('foto tamanho',i.naturalWidth==a.w&&i.naturalHeight==a.h&&ms<5500);
   if(location.search=='?sem_foto'){ve('reserva',a.reserva===true&&a.w>=q.w);const h=await f({acao:'quadro'});diz('calor',h.calor,h.qps);ve('calor',h.calor=='quente'&&h.qps==7&&h.jpeg);
-    let buraco=0,visto=Date.now();const ate=visto+30000;while(Date.now()<ate){const r=await f({acao:'quadro',lado:160});if(r.jpeg)visto=Date.now();buraco=Math.max(buraco,Date.now()-visto);await dorme(250)}
-    diz('30 s seguidos, maior buraco',buraco+' ms');ve('imagem no fim',Date.now()-visto<3000)}
+    let buraco=0,visto=Date.now();const ate=visto+30000;let ou;while(Date.now()<ate){ou=await f({acao:'ouvido'});const r=await f({acao:'quadro',lado:160});if(r.jpeg)visto=Date.now();buraco=Math.max(buraco,Date.now()-visto);await dorme(250)}
+    diz('30 s seguidos com o ouvido, maior buraco',buraco+' ms',ou);ve('imagem no fim',Date.now()-visto<3000)}
   else{
     const k=document.createElement('canvas');k.width=i.naturalWidth;k.height=i.naturalHeight;const x=k.getContext('2d',{willReadFrequently:true});x.drawImage(i,0,0);
     const cor=(u,w)=>[...x.getImageData(k.width*u,k.height*w,1,1).data].slice(0,3).map(c=>c>120?1:0).join(''),cantos=[cor(.2,.2),cor(.8,.2),cor(.2,.8),cor(.8,.8)].join();
