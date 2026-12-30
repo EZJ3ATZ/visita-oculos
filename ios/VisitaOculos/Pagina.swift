@@ -54,7 +54,7 @@ final class Ponte: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
     private let oculos: Oculos
     private let som = Som()
     private let casa: URL
-    private static let acoes = ["ligar", "desligar", "som", "tocar", "calar", "falar", "compartilhar", "lugar", "quadro", "camera", "foto", "ruido", "calibraruido", "versao"]
+    private static let acoes = ["ligar", "desligar", "som", "tocar", "calar", "falar", "compartilhar", "lugar", "quadro", "camera", "foto", "ruido", "calibraruido", "ouvido", "vocabulario", "versao"]
     private let caiu: () -> Void
     weak var video: UIView?
 
@@ -118,6 +118,16 @@ final class Ponte: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
                 try som.compara(db)
                 replyHandler(["ajuste": umaCasa(Ajuste.db ?? 0), "calibrado": true], nil)
             } catch { replyHandler(nil, motivo(error)) }
+        case "ouvido":
+            let (falas, parcial) = som.ouvido.tira(), ms = { (s: Double) in (s * 1000).rounded() }
+            replyHandler([
+                "falas": falas.map { ["id": $0.id, "texto": $0.texto, "confianca": $0.confianca.map { ($0 * 100).rounded() / 100 } ?? NSNull(), "inicio": ms($0.inicio), "fim": ms($0.fim)] as [String: Any] },
+                "parcial": parcial.map { ["texto": $0.texto, "inicio": ms($0.inicio)] as [String: Any] } ?? NSNull(),
+                "motor": som.ouvido.motor, "estado": som.ouvido.estado
+            ] as [String: Any], nil)
+        case "vocabulario":
+            guard let p = d["palavras"] as? [String] else { return replyHandler(nil, "Diga palavras: uma lista de textos") }
+            replyHandler(["total": som.ouvido.vocabulario(p)], nil)
         case "versao":
             let i = { Bundle.main.object(forInfoDictionaryKey: $0) as? String ?? "" }
             replyHandler(["versao": i("CFBundleShortVersionString"), "build": i("CFBundleVersion"), "acoes": Self.acoes, "calor": Calor.nome, "qps": oculos.qps], nil)
@@ -126,7 +136,7 @@ final class Ponte: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
     }
 
     private func ruido(_ segundos: Double) async throws -> [String: Any] {
-        guard !som.medindo else { throw Som.Falha(texto: "medindo") }
+        guard !som.medindo else { throw Falha(texto: "medindo") }
         let tinha = oculos.temImagem
         oculos.somOcupado = true
         defer { oculos.somOcupado = false }
@@ -141,7 +151,7 @@ final class Ponte: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
     }
 
     private func umaCasa(_ x: Double) -> Double { (x * 10).rounded() / 10 }
-    private func motivo(_ e: Error) -> String { (e as? Som.Falha)?.texto ?? e.localizedDescription }
+    private func motivo(_ e: Error) -> String { (e as? Falha)?.texto ?? e.localizedDescription }
 
     private func envia(_ dado: Data, _ nome: String) -> Bool {
         let u = FileManager.default.temporaryDirectory.appendingPathComponent(nome)

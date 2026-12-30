@@ -2,30 +2,22 @@ import AVFoundation
 
 /// O som do microfone, em 16 mil amostras por segundo, esperando a página buscar.
 final class Fita: @unchecked Sendable {
-    private final class Vez { var dada = false }
     private let trava = NSLock()
     private var dados = Data()
     private var conversor: AVAudioConverter?
     private let formato = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
+
+    private let ouvido: Ouvido
+
+    init(ouvido: Ouvido) { self.ouvido = ouvido }
 
     func escuta(_ no: AVAudioInputNode) {
         no.installTap(onBus: 0, bufferSize: 2048, format: nil) { [self] b, _ in junta(b) }
     }
 
     private func junta(_ b: AVAudioPCMBuffer) {
-        guard b.frameLength > 0, b.format.sampleRate > 0 else { return }
-        if conversor?.inputFormat != b.format { conversor = AVAudioConverter(from: b.format, to: formato) }
-        let cabe = AVAudioFrameCount(Double(b.frameLength) * 16_000 / b.format.sampleRate) + 64
-        guard let c = conversor, let s = AVAudioPCMBuffer(pcmFormat: formato, frameCapacity: cabe) else { return }
-        let vez = Vez()
-        var erro: NSError?
-        c.convert(to: s, error: &erro) { _, estado in
-            if vez.dada { estado.pointee = .noDataNow; return nil }
-            vez.dada = true
-            estado.pointee = .haveData
-            return b
-        }
-        guard erro == nil, s.frameLength > 0, let p = s.int16ChannelData else { return }
+        ouvido.entrada.withLock { $0 }?.recebe(b)
+        guard let s = Conversa.converte(b, para: formato, &conversor), let p = s.int16ChannelData else { return }
         trava.lock()
         dados.append(Data(bytes: p[0], count: Int(s.frameLength) * 2))
         if dados.count > 256_000 { dados = Data(dados.suffix(256_000)) }   // no máximo 8 segundos guardados
@@ -45,7 +37,8 @@ final class Fita: @unchecked Sendable {
 @MainActor
 final class Som: NSObject, AVAudioPlayerDelegate {
     private var motor: AVAudioEngine?
-    private let fita = Fita()
+    let ouvido = Ouvido()
+    private lazy var fita = Fita(ouvido: ouvido)
     private var tocador: AVAudioPlayer?
     private var fim: CheckedContinuation<Void, Never>?
     private let leitor = AVSpeechSynthesizer()
@@ -154,8 +147,6 @@ final class Som: NSObject, AVAudioPlayerDelegate {
     }
 
     // MARK: ruído do ambiente
-
-    struct Falha: Error { let texto: String }
 
     /// Mede pelo microfone do próprio iPhone: o do óculos chega por HFP, que isola a voz de quem usa e apaga o ambiente.
     /// Trocar de microfone derruba a ligação de voz do óculos por alguns segundos; aqui ela só volta a ser usada depois de firme.

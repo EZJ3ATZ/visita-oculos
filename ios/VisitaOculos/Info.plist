@@ -23,6 +23,7 @@
 <key>NSBluetoothAlwaysUsageDescription</key><string>Para receber a imagem do óculos.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Para receber a imagem do óculos.</string>
 <key>NSMicrophoneUsageDescription</key><string>Para você conversar com a IA durante a visita e medir o ruído do ambiente.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Para entender o que você fala na visita. O reconhecimento é feito no próprio iPhone.</string>
 <key>NSCameraUsageDescription</key><string>Para usar a câmera do iPhone quando o óculos não estiver por perto.</string>
 <!-- Bluetooth classico: dispensa a permissao de hotspot, que o Apple ID gratuito pode nao ter -->
 <key>UISupportedExternalAccessoryProtocols</key><array><string>com.meta.ar.wearable</string></array>

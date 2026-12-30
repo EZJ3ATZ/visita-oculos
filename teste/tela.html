@@ -9,7 +9,7 @@ let bytes=0,mic='',voz='';const V='//NkxAAAAANIAAAAAExBTUVVVVUZiWHAK0OJDCACeHAz6
   const ruim=[],ve=(nome,ok)=>{if(!ok)ruim.push(nome)},curto=r=>({...r,jpeg:r.jpeg?.length});
   const abre=j=>new Promise((s,n)=>{const i=new Image;i.onload=()=>s(i);i.onerror=n;i.src='data:image/jpeg;base64,'+j});
   while(n<4)await dorme(300);
-  const v=await f({acao:'versao'});diz('versao',v);ve('versao',v.versao&&['camera','foto','ruido','calibraruido','quadro','versao'].every(a=>v.acoes.includes(a)));
+  const v=await f({acao:'versao'});diz('versao',v);ve('versao',v.versao&&['camera','foto','ruido','calibraruido','quadro','ouvido','vocabulario','versao'].every(a=>v.acoes.includes(a)));
   ve('desconhecido',await f({acao:'nao_existe'}).then(()=>false,e=>String(e).includes('desconhecido')));
   const q=await f({acao:'quadro'}),p=await f({acao:'quadro',lado:320,qualidade:.5}),g=await f({acao:'quadro',lado:1280,qualidade:.95});
   diz('quadro',curto(q),curto(p),curto(g));
@@ -18,6 +18,9 @@ let bytes=0,mic='',voz='';const V='//NkxAAAAANIAAAAAExBTUVVVVUZiWHAK0OJDCACeHAz6
   const tres=await Promise.all([1,2,3].map(()=>f({acao:'quadro',lado:640})));ve('tres juntos',tres.every(r=>r.h==640));
   if(!location.search){const c1=await f({acao:'camera',alta:true}),q1=await f({acao:'quadro',lado:1280}),c2=await f({acao:'camera',alta:false}),q2=await f({acao:'quadro',lado:1280});
     diz('camera',c1,curto(q1),c2,curto(q2));ve('camera',c1.video&&c2.video&&c2.alta===false&&q1.jpeg&&q2.jpeg&&q1.w>=q2.w)}
+  if(!location.search){const w=await f({acao:'vocabulario',palavras:['Vans','rolê','delay','coifa']});ve('vocabulario',w.total==16);
+    const o=await f({acao:'ouvido'});await dorme(4000);const o2=await f({acao:'ouvido'});diz('ouvido',w,o,o2);
+    ve('ouvido',[o,o2].every(x=>Array.isArray(x.falas)&&x.parcial!==undefined&&typeof x.motor=='string'&&x.estado))}
   const t0=Date.now(),a=await f({acao:'foto'}),ms=Date.now()-t0,i=await abre(a.jpeg);diz('foto',curto(a),ms+' ms',`abriu ${i.naturalWidth}x${i.naturalHeight}`);
   ve('foto tamanho',i.naturalWidth==a.w&&i.naturalHeight==a.h&&ms<5500);
   if(location.search=='?sem_foto'){ve('reserva',a.reserva===true&&a.w>=q.w);const h=await f({acao:'quadro'});diz('calor',h.calor,h.qps);ve('calor',h.calor=='quente'&&h.qps==7&&h.jpeg)}

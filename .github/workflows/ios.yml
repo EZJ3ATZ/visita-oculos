@@ -68,3 +68,20 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: simulado, path: "tela.png\nweb.log\napp.log\napp.err\napp2.err\nios/testes.log", retention-days: 7 }
+  # O simulador nao tem o reconhecimento de fala. O Mac tem: mesma classe do app, com voz sintetica em portugues.
+  ouvido:
+    runs-on: macos-26
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with: { xcode-version: latest-stable }
+      - run: |
+          say -v '?' | grep pt_ || true
+          say -v Luciana -o f1.aiff "Claude, a Vans está com delay. Me mostra o rolê."
+          say -v Luciana -o f2.aiff "Escaneia o extintor do mezanino, a coifa e a esmerilhadeira."
+          say -v Luciana -o f3.aiff "O PGR e o PCMSO desse GHE estão vencidos, e o EPI está sem CA."
+          swiftc -parse-as-library -swift-version 5 -target arm64-apple-macos26.0 teste/ouvido/prova.swift ios/VisitaOculos/Ouvido.swift ios/VisitaOculos/Falha.swift -o prova
+          perl -e 'alarm 600; exec @ARGV' ./prova f1.aiff f2.aiff f3.aiff
