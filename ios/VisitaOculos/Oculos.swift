@@ -24,10 +24,12 @@ final class Oculos: ObservableObject {
     private(set) var alta = false
     private var trocar = false
     private var abrindo = false   // até a câmera nova dizer qual resolução ficou
-    /// Taxas que a Meta aceita: 2, 7, 15, 24 e 30. O servidor não usa mais de 7, e o que sobra de Bluetooth vira qualidade.
-    /// O kit não diz quanta banda há: subir é decisão da página, olhando o tamanho real que chega.
+    /// Taxas que a Meta aceita: 2, 7, 15, 24 e 30. Com 15 a tela anda bem; com 7 sobra mais Bluetooth para cada quadro.
+    /// O kit não diz quanta banda há: o sinal é o tamanho real que chega. A taxa pedida pela página vale mais que a daqui.
     static let taxas = [7, 15, 24, 30]
-    private var querQps = 7
+    private var querQps = 15
+    private var paginaMandou = false
+    private var aperto = Aperto()
     /// iPhone quente: 7 quadros por segundo e resolução média, até esfriar por um minuto
     private(set) var economia = false
     private var frio = 0
@@ -74,7 +76,9 @@ final class Oculos: ObservableObject {
         volta = nil
         solta()
         querAlta = false
-        querQps = 7
+        querQps = 15
+        paginaMandou = false
+        aperto = Aperto()
         alta = false
         texto = "Óculos parado"
         UIApplication.shared.isIdleTimerDisabled = false
@@ -136,6 +140,7 @@ final class Oculos: ObservableObject {
                     else { parado = Date().timeIntervalSince(quando) > 1.5 ? (somOcupado ? 5 : parado + 1) : 0 }
                     if Date().timeIntervalSince(quando) > 2 { ultima = nil }
                     olhaOCalor()
+                    if !paginaMandou, temImagem { olhaABanda() }
                     for _ in 0..<10 where !trocar { try? await Task.sleep(for: .milliseconds(100)) }
                 }
                 if trocar { await fechaCamera() }
@@ -157,6 +162,13 @@ final class Oculos: ObservableObject {
         }
         frio = 0
         trocar = querAlta || querQps > 7   // sem isso a câmera já está no mínimo: não apaga a imagem à toa
+    }
+
+    private func olhaABanda() {
+        guard aperto.cai(largura: real.width, qps: qps, agora: Date()) else { return }
+        querQps = 7
+        anota("Imagem pequena por mais de 5 s: baixei para 7 quadros por segundo")
+        trocar = true
     }
 
     private func anota(_ t: String) {
@@ -278,6 +290,7 @@ final class Oculos: ObservableObject {
     /// Troca a resolução com a sessão aberta. Volta quando a imagem voltou; se a alta não ligar, fica na média.
     func camera(alta quer: Bool?, qps taxa: Int?) async -> Bool {
         let (a, q) = (quer ?? querAlta, taxa ?? querQps)
+        if taxa != nil { paginaMandou = true }
         if a != querAlta || q != querQps {
             querAlta = a
             querQps = q

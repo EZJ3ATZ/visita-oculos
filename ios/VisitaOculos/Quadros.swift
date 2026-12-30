@@ -71,6 +71,21 @@ final class Esteira: @unchecked Sendable {
     }
 }
 
+/// Falta de banda: o óculos passou a mandar 360 x 640. Depois de 5 s seguidos assim, vale pedir menos quadros,
+/// uma vez só, porque trocar apaga a imagem por instantes.
+struct Aperto {
+    private var desde: Date?
+    private(set) var usado = false
+
+    mutating func cai(largura: Double, qps: Int, agora: Date) -> Bool {
+        guard !usado, qps > 7, largura > 0, largura <= 360 else { desde = nil; return false }
+        guard let d = desde else { desde = agora; return false }
+        guard agora.timeIntervalSince(d) > 5 else { return false }
+        usado = true
+        return true
+    }
+}
+
 enum Imagem {
     static func converte(_ p: CVPixelBuffer) -> CGImage? {
         var im: CGImage?

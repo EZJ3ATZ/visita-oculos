@@ -15,11 +15,11 @@ let bytes=0,mic='',voz='';const V='//NkxAAAAANIAAAAAExBTUVVVVUZiWHAK0OJDCACeHAz6
   diz('quadro',curto(q),curto(p),curto(g));
   ve('quadro',Math.max(q.w,q.h)<=896&&Math.max(p.w,p.h)==320&&p.jpeg.length<q.jpeg.length&&g.w>=q.w&&g.jpeg.length>q.jpeg.length);
   ve('tamanho real',g.w==g.real_w&&g.h==g.real_h&&p.real_w==g.real_w);   // nunca aumenta, e diz o que veio do oculos
-  ve('calor normal',!!location.search||(q.calor=='normal'||q.calor=='morno')&&q.qps==7);ve('idade',q.idade_ms>=0&&q.app_ms>=0&&q.app_ms<500);
+  ve('calor normal',!!location.search||(q.calor=='normal'||q.calor=='morno')&&q.qps==15);ve('idade',q.idade_ms>=0&&q.app_ms>=0&&q.app_ms<500);
   const tres=await Promise.all([1,2,3].map(()=>f({acao:'quadro',lado:640})));ve('tres juntos',tres.every(r=>r.h==640));
-  if(!location.search){const c1=await f({acao:'camera',alta:true,qps:15}),q1=await f({acao:'quadro',lado:1280}),c2=await f({acao:'camera',alta:false,qps:7}),q2=await f({acao:'quadro',lado:1280});
-    diz('camera',c1,curto(q1),c2,curto(q2));ve('camera',c1.video&&c2.video&&c1.alta===true&&c1.qps==15&&c2.alta===false&&c2.qps==7&&c2.real_w==q2.real_w&&q1.jpeg&&q2.jpeg&&q1.w>=q2.w)}
-  if(!location.search){const l=(await f({acao:'diario'})).linhas,l2=(await f({acao:'diario',desde:l.at(-1).id})).linhas;diz('diario',l);ve('diario',l.some(x=>x.texto.includes('a 15 por'))&&l.some(x=>x.texto.startsWith('Imagem do'))&&!l2.length)}
+  if(!location.search){const c1=await f({acao:'camera',alta:true,qps:24}),q1=await f({acao:'quadro',lado:1280}),c2=await f({acao:'camera',alta:false,qps:15}),q2=await f({acao:'quadro',lado:1280});
+    diz('camera',c1,curto(q1),c2,curto(q2));ve('camera',c1.video&&c2.video&&c1.alta===true&&c1.qps==24&&c2.alta===false&&c2.qps==15&&c2.real_w==q2.real_w&&q1.jpeg&&q2.jpeg&&q1.w>=q2.w)}
+  if(!location.search){const l=(await f({acao:'diario'})).linhas,l2=(await f({acao:'diario',desde:l.at(-1).id})).linhas;diz('diario',l);ve('diario',l.some(x=>x.texto.includes('a 24 por'))&&l.some(x=>x.texto.startsWith('Imagem do'))&&!l2.length)}
   if(!location.search){const w=await f({acao:'vocabulario',palavras:['Vans','rolê','delay','coifa']});ve('vocabulario',w.total==16);
     const o=await f({acao:'ouvido'});await dorme(4000);const o2=await f({acao:'ouvido'});diz('ouvido',w,o,o2);
     ve('ouvido',[o,o2].every(x=>Array.isArray(x.falas)&&x.parcial!==undefined&&typeof x.motor=='string'&&x.estado))}

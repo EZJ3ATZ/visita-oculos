@@ -44,4 +44,18 @@ final class EsteiraTestes: XCTestCase {
         XCTAssertEqual(vistos.last?.idade ?? 0, 1000, accuracy: 250)
         XCTAssertLessThan(vistos.last?.app ?? 999, 200)
     }
+
+    func testCaiPara7SoUmaVezEDepoisDe5Segundos() {
+        var a = Aperto()
+        let t = { Date(timeIntervalSince1970: $0) }
+        XCTAssertFalse(a.cai(largura: 360, qps: 15, agora: t(0)))
+        XCTAssertFalse(a.cai(largura: 360, qps: 15, agora: t(4)))
+        XCTAssertFalse(a.cai(largura: 504, qps: 15, agora: t(5)))     // melhorou: recomeça a conta
+        XCTAssertFalse(a.cai(largura: 360, qps: 15, agora: t(6)))
+        XCTAssertFalse(a.cai(largura: 360, qps: 15, agora: t(10)))
+        XCTAssertTrue(a.cai(largura: 360, qps: 15, agora: t(12)))
+        for i in 13..<60 { XCTAssertFalse(a.cai(largura: 360, qps: 15, agora: t(Double(i)))) }
+        var b = Aperto()
+        for i in 0..<20 { XCTAssertFalse(b.cai(largura: 360, qps: 7, agora: t(Double(i)))) }
+    }
 }
