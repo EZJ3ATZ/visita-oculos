@@ -16,6 +16,7 @@ struct Pagina: UIViewRepresentable {
         fundo.addSubview(video)
         let c = WKWebViewConfiguration()
         c.allowsInlineMediaPlayback = true
+        c.mediaTypesRequiringUserActionForPlayback = []
         c.websiteDataStore = .nonPersistent()
         c.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "oculos")
         let w = WKWebView(frame: .zero, configuration: c)
@@ -44,6 +45,7 @@ struct Pagina: UIViewRepresentable {
 @MainActor
 final class Ponte: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     private let oculos: Oculos
+    private let som = Som()
     private let casa: URL
     private let caiu: () -> Void
     weak var video: UIImageView?
@@ -54,9 +56,22 @@ final class Ponte: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
         guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == casa.host,
               let d = m.body as? [String: Any], let acao = d["acao"] as? String else { return replyHandler(nil, "recusado") }
         switch acao {
-        case "ligar": oculos.liga(); replyHandler(true, nil)
-        case "desligar": oculos.desliga(); replyHandler(true, nil)
-        case "falar": oculos.fala(String((d["texto"] as? String ?? "").prefix(300))); replyHandler(true, nil)
+        case "ligar":
+            Task {
+                await som.liga()
+                oculos.liga()
+                replyHandler(true, nil)
+            }
+        case "desligar": oculos.desliga(); som.cala(); replyHandler(true, nil)
+        case "som": replyHandler(["dado": som.pega(), "mic": som.microfone, "aviso": som.aviso], nil)
+        case "tocar":
+            guard let mp3 = Data(base64Encoded: d["dado"] as? String ?? "") else { return replyHandler(nil, "som ruim") }
+            Task { await som.toca(mp3); replyHandler(true, nil) }
+        case "calar": som.cala(); replyHandler(true, nil)
+        case "falar": som.fala(String((d["texto"] as? String ?? "").prefix(300))); replyHandler(true, nil)
+        case "compartilhar":
+            guard let dado = Data(base64Encoded: d["dado"] as? String ?? "") else { return replyHandler(nil, "arquivo ruim") }
+            replyHandler(envia(dado, String((d["nome"] as? String ?? "Relatorio.pdf").replacingOccurrences(of: "/", with: "-").prefix(80))), nil)
         case "lugar":
             let n = { (k: String) in CGFloat((d[k] as? NSNumber)?.doubleValue ?? 0) }
             video?.frame = CGRect(x: n("x"), y: n("y"), width: n("w"), height: n("h"))
@@ -69,6 +84,13 @@ final class Ponte: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
             }
         default: replyHandler(nil, "desconhecido")
         }
+    }
+
+    private func envia(_ dado: Data, _ nome: String) -> Bool {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent(nome)
+        guard let v = video?.window?.rootViewController, (try? dado.write(to: u)) != nil else { return false }
+        v.present(UIActivityViewController(activityItems: [u], applicationActivities: nil), animated: true)
+        return true
     }
 
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

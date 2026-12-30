@@ -1,4 +1,3 @@
-import AVFoundation
 import MWDATCamera
 import MWDATCore
 import UIKit
@@ -22,7 +21,6 @@ final class Oculos: ObservableObject {
     private var erro: String?
     private let fichasSessao = ListenerTokenBag()
     private let fichasVideo = ListenerTokenBag()
-    private let voz = AVSpeechSynthesizer()
 
     // MARK: ligar e desligar
 
@@ -48,7 +46,6 @@ final class Oculos: ObservableObject {
         volta?.cancel()
         volta = nil
         solta()
-        voz.stopSpeaking(at: .immediate)
         texto = "Óculos parado"
         UIApplication.shared.isIdleTimerDisabled = false
     }
@@ -158,13 +155,5 @@ final class Oculos: ObservableObject {
             let d = UIGraphicsImageRenderer(size: tam, format: f).jpegData(withCompressionQuality: 0.7) { _ in im.draw(in: CGRect(origin: .zero, size: tam)) }
             return (d.base64EncodedString(), tam)
         }.value
-    }
-
-    func fala(_ t: String) {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: [.duckOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-        let u = AVSpeechUtterance(string: t)
-        u.voice = AVSpeechSynthesisVoice(language: "pt-BR")
-        voz.speak(u)
     }
 }

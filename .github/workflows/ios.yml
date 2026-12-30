@@ -43,10 +43,12 @@ jobs:
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print(next(d['udid'] for l in json.load(sys.stdin)['devices'].values() for d in l if d['name'].startswith('iPhone')))")
           xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" > /dev/null
           xcrun simctl install "$ID" ios/build/Build/Products/Debug-iphonesimulator/VisitaOculos.app
+          xcrun simctl privacy "$ID" grant microphone br.visitaoculos.app
           xcrun simctl launch --stdout="$PWD/app.log" --stderr="$PWD/app.err" "$ID" br.visitaoculos.app -teste http://127.0.0.1:8768/tela.html -simulado "$PWD/teste/video.mov"
           sleep 45; xcrun simctl io "$ID" screenshot tela.png
           python3 -c "import urllib.parse as u;print(u.unquote(open('web.log').read())[-1200:])"; tail -20 app.log app.err
           grep -Eq "quadros%20[1-9]" web.log
+          grep -q "tocou%20" web.log
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: simulado, path: "tela.png\nweb.log\napp.log\napp.err", retention-days: 7 }
