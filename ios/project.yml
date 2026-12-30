@@ -1,0 +1,32 @@
+name: VisitaOculos
+options:
+  bundleIdPrefix: br.visitaoculos
+  deploymentTarget: { iOS: "17.2" }
+packages:
+  meta-wearables-dat-ios:
+    url: https://github.com/facebook/meta-wearables-dat-ios
+    exactVersion: "1.2.0"
+targets:
+  VisitaOculos:
+    type: application
+    platform: iOS
+    sources: [VisitaOculos]
+    dependencies:
+      - { package: meta-wearables-dat-ios, product: MWDATCore }
+      - { package: meta-wearables-dat-ios, product: MWDATCamera }
+      - { package: meta-wearables-dat-ios, product: MWDATMockDevice }
+    settings:
+      base:
+        INFOPLIST_FILE: VisitaOculos/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        PRODUCT_BUNDLE_IDENTIFIER: br.visitaoculos.app
+        PRODUCT_NAME: VisitaOculos
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  VisitaOculos:
+    build: { targets: { VisitaOculos: all } }
+    run: { config: Debug }
