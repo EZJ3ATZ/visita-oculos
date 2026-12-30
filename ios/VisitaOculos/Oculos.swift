@@ -23,6 +23,10 @@ final class Oculos: ObservableObject {
     private var querAlta = false
     private(set) var alta = false
     private var trocar = false
+    /// iPhone quente: 7 quadros por segundo e resolução média, até esfriar por um minuto
+    private(set) var economia = false
+    private var frio = 0
+    var qps: Int { economia ? 7 : 15 }
     private var fazendo = false
     /// O som está trocando de microfone: não abrir câmera agora. A Meta pede o áudio firme antes do vídeo.
     var somOcupado = false
@@ -121,6 +125,7 @@ final class Oculos: ObservableObject {
                     if estado == .paused { texto = "Óculos em pausa. Toque uma vez na haste" }
                     else { parado = Date().timeIntervalSince(quando) > 1.5 ? (somOcupado ? 5 : parado + 1) : 0 }
                     if Date().timeIntervalSince(quando) > 2 { ultima = nil }
+                    olhaOCalor()
                     for _ in 0..<10 where !trocar { try? await Task.sleep(for: .milliseconds(100)) }
                 }
                 if trocar { await fechaCamera() }
@@ -129,14 +134,28 @@ final class Oculos: ObservableObject {
         } catch { erro = error.localizedDescription }
     }
 
+    private func olhaOCalor() {
+        if !economia {
+            guard Calor.quente else { return }
+            economia = true
+        } else {
+            frio = Calor.quente ? 0 : frio + 1
+            guard frio >= 60 else { return }
+            economia = false
+        }
+        frio = 0
+        trocar = true
+    }
+
     /// O Bluetooth tem banda fixa: menos quadros por segundo, menos compressão em cada um. Abaixo de 15 a tela anda aos
     /// trancos, e 15 é também o piso do ajuste automático do óculos. Taxas aceitas pela Meta: 2, 7, 15, 24 e 30.
     private func abreCamera(_ s: DeviceSession) async throws -> Bool {
         texto = "Ligando a câmera do óculos"
-        for r in querAlta ? [StreamingResolution.high, .medium] : [.medium] {
+        if Calor.quente { economia = true }
+        for r in querAlta && !economia ? [StreamingResolution.high, .medium] : [.medium] {
             _ = await espera(120) { !self.somOcupado }
             erro = nil
-            guard let c = try s.addCamera(config: StreamConfiguration(videoCodec: .raw, resolution: r, frameRate: 15)) else {
+            guard let c = try s.addCamera(config: StreamConfiguration(videoCodec: .raw, resolution: r, frameRate: UInt(qps))) else {
                 erro = "A câmera do óculos está ocupada"; return false
             }
             camera = c
@@ -231,6 +250,7 @@ final class Oculos: ObservableObject {
     func camera(alta quer: Bool) async -> Bool {
         if quer != querAlta {
             querAlta = quer
+            if economia { return temImagem }                   // vale quando esfriar
             guard ativo, camera != nil else { return false }   // ainda ligando: vale quando a câmera abrir
             trocar = true
         }
@@ -255,11 +275,33 @@ final class Oculos: ObservableObject {
             while fotoNoAr == minha, Date() < fim { try? await Task.sleep(for: .milliseconds(40)) }
             if let f = foto, f.vez == minha {
                 foto = nil
-                if let (j, t) = await Task.detached(priority: .userInitiated, operation: { Imagem.emPe(f.dado) }).value { return (j, t, false) }
+                if let (j, t) = await Task.detached(priority: .userInitiated, operation: { Imagem.emPe(f.dado) }).value,
+                   Int(t.width * t.height) >= (melhorQuadro.map { $0.im.width * $0.im.height } ?? 0) { return (j, t, false) }
             }
         }
         guard let q = melhorQuadro else { return nil }
         let (j, t) = await faz { Imagem.jpeg(UIImage(cgImage: q.im), lado: 4096, qualidade: 0.92) }
         return (j, t, true)
+    }
+}
+
+enum Calor {
+    static var estado: ProcessInfo.ThermalState {
+        #if DEBUG
+        if let c = UserDefaults.standard.object(forKey: "calor"), let n = Int("\(c)"), let e = ProcessInfo.ThermalState(rawValue: n) { return e }
+        #endif
+        return ProcessInfo.processInfo.thermalState
+    }
+
+    static var quente: Bool { estado == .serious || estado == .critical }
+
+    static var nome: String {
+        switch estado {
+        case .nominal: "normal"
+        case .fair: "morno"
+        case .serious: "quente"
+        case .critical: "critico"
+        @unknown default: "normal"
+        }
     }
 }

@@ -87,7 +87,7 @@ final class Ponte: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
             replyHandler(true, nil)
         case "quadro":
             Task {
-                var r: [String: Any] = ["texto": oculos.texto]
+                var r: [String: Any] = ["texto": oculos.texto, "calor": Calor.nome, "qps": oculos.qps]
                 let lado = min(max(numero("lado") ?? 896, 64), 4096), q = min(max(numero("qualidade") ?? 0.7, 0.1), 1)
                 if let f = await oculos.quadro(lado: lado, qualidade: q) {
                     r["jpeg"] = f.jpeg; r["w"] = f.tam.width; r["h"] = f.tam.height
@@ -120,7 +120,7 @@ final class Ponte: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
             } catch { replyHandler(nil, motivo(error)) }
         case "versao":
             let i = { Bundle.main.object(forInfoDictionaryKey: $0) as? String ?? "" }
-            replyHandler(["versao": i("CFBundleShortVersionString"), "build": i("CFBundleVersion"), "acoes": Self.acoes], nil)
+            replyHandler(["versao": i("CFBundleShortVersionString"), "build": i("CFBundleVersion"), "acoes": Self.acoes, "calor": Calor.nome, "qps": oculos.qps], nil)
         default: replyHandler(nil, "desconhecido")
         }
     }

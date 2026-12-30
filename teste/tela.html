@@ -14,13 +14,13 @@ let bytes=0,mic='',voz='';const V='//NkxAAAAANIAAAAAExBTUVVVVUZiWHAK0OJDCACeHAz6
   const q=await f({acao:'quadro'}),p=await f({acao:'quadro',lado:320,qualidade:.5}),g=await f({acao:'quadro',lado:1280,qualidade:.95});
   diz('quadro',curto(q),curto(p),curto(g));
   ve('quadro',Math.max(q.w,q.h)<=896&&Math.max(p.w,p.h)==320&&p.jpeg.length<q.jpeg.length&&g.w>=q.w&&g.jpeg.length>q.jpeg.length);
-  ve('idade',q.idade_ms>=0&&q.app_ms>=0&&q.app_ms<500);
+  ve('calor normal',!!location.search||(q.calor=='normal'||q.calor=='morno')&&q.qps==15);ve('idade',q.idade_ms>=0&&q.app_ms>=0&&q.app_ms<500);
   const tres=await Promise.all([1,2,3].map(()=>f({acao:'quadro',lado:640})));ve('tres juntos',tres.every(r=>r.h==640));
   if(!location.search){const c1=await f({acao:'camera',alta:true}),q1=await f({acao:'quadro',lado:1280}),c2=await f({acao:'camera',alta:false}),q2=await f({acao:'quadro',lado:1280});
     diz('camera',c1,curto(q1),c2,curto(q2));ve('camera',c1.video&&c2.video&&c2.alta===false&&q1.jpeg&&q2.jpeg&&q1.w>=q2.w)}
   const t0=Date.now(),a=await f({acao:'foto'}),ms=Date.now()-t0,i=await abre(a.jpeg);diz('foto',curto(a),ms+' ms',`abriu ${i.naturalWidth}x${i.naturalHeight}`);
   ve('foto tamanho',i.naturalWidth==a.w&&i.naturalHeight==a.h&&ms<5500);
-  if(location.search=='?sem_foto')ve('reserva',a.reserva===true&&a.w>=q.w);
+  if(location.search=='?sem_foto'){ve('reserva',a.reserva===true&&a.w>=q.w);const h=await f({acao:'quadro'});diz('calor',h.calor,h.qps);ve('calor',h.calor=='quente'&&h.qps==7&&h.jpeg)}
   else{
     const k=document.createElement('canvas');k.width=i.naturalWidth;k.height=i.naturalHeight;const x=k.getContext('2d');x.drawImage(i,0,0);
     const cor=(u,w)=>[...x.getImageData(k.width*u,k.height*w,1,1).data].slice(0,3).map(c=>c>120?1:0).join(''),cantos=[cor(.2,.2),cor(.8,.2),cor(.2,.8),cor(.8,.8)].join();

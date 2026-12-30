@@ -51,11 +51,15 @@ jobs:
           xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" > /dev/null
           xcrun simctl install "$ID" ios/build/Build/Products/Debug-iphonesimulator/VisitaOculos.app
           xcrun simctl privacy "$ID" grant microphone br.visitaoculos.app
-          xcrun simctl launch --stdout="$PWD/app.log" --stderr="$PWD/app.err" "$ID" br.visitaoculos.app -teste http://127.0.0.1:8768/tela.html -simulado "$PWD/teste/video.mov" -foto "$PWD/teste/padrao.jpg"
+          # simulador recem-ligado pode passar do prazo da pagina: ate tres tentativas
+          for t in 1 2 3; do
+            xcrun simctl launch --terminate-running-process --stdout="$PWD/app.log" --stderr="$PWD/app.err" "$ID" br.visitaoculos.app -teste http://127.0.0.1:8768/tela.html -simulado "$PWD/teste/video.mov" -foto "$PWD/teste/padrao.jpg"
+            for i in $(seq 40); do grep -q 'GET /log' web.log && break 2; sleep 1; done
+          done
           fim() { for i in $(seq 90); do [ "$(grep -Ec 'NOVO%20(PASSOU|FALHOU)' web.log)" -ge "$1" ] && break; sleep 1; done; }
           fim 1; sleep 3; xcrun simctl io "$ID" screenshot tela.png
           xcrun simctl terminate "$ID" br.visitaoculos.app
-          xcrun simctl launch --stdout="$PWD/app2.log" --stderr="$PWD/app2.err" "$ID" br.visitaoculos.app -teste "http://127.0.0.1:8768/tela.html?sem_foto" -simulado "$PWD/teste/video.mov"
+          xcrun simctl launch --stdout="$PWD/app2.log" --stderr="$PWD/app2.err" "$ID" br.visitaoculos.app -teste "http://127.0.0.1:8768/tela.html?sem_foto" -simulado "$PWD/teste/video.mov" -calor 2
           fim 2
           python3 -c "import urllib.parse as u;t=[u.unquote(l) for l in open('web.log') if 'GET /log' in l];print(''.join(l for l in t if 'NOVO' in l)+''.join(t[-3:]))"; tail -20 app.log app.err
           grep -Eq "quadros%20[1-9]" web.log
